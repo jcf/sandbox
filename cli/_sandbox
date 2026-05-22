@@ -1,0 +1,151 @@
+#compdef sandbox
+
+_sandbox_get_vms() {
+  local vmdir="$HOME/Virtual Machines.localized"
+  local vms=()
+
+  [[ -d "$vmdir" ]] || return 1
+
+  for bundle in "$vmdir"/sandbox-*.vmwarevm(N); do
+    local base="${bundle:t:r}"
+    vms+=("${base#sandbox-}")
+  done
+
+  print -l "${vms[@]}"
+}
+
+_sandbox_get_snapshots() {
+  local vmrun="/Applications/VMware Fusion.app/Contents/Library/vmrun"
+  local vmdir="$HOME/Virtual Machines.localized"
+  local name="$1"
+  local vmx="$vmdir/sandbox-${name}.vmwarevm/sandbox-${name}.vmx"
+
+  [[ -f "$vmx" ]] || return 1
+
+  "$vmrun" listSnapshots "$vmx" 2>/dev/null | tail -n +2 | sed 's/^ *//'
+}
+
+_sandbox() {
+  local context state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '(-v --verbose)'{-v,--verbose}'[Enable verbose output]' \
+    '1:command:->commands' \
+    '*::arg:->args'
+
+  case $state in
+    commands)
+      local commands=(
+        'init:Build image, convert, and create base VM'
+        'clone:Clone base VM for a project'
+        'list:List sandbox VMs'
+        'start:Start a VM'
+        'stop:Stop a VM'
+        'restart:Reboot a VM via VMware Tools'
+        'ssh:SSH into a running VM'
+        'snapshot:Create a snapshot'
+        'rollback:Rollback to a snapshot'
+        'snapshots:List snapshots'
+        'share:Add read-only shared folder'
+        'unshare:Remove shared folder(s)'
+        'destroy:Delete a VM permanently'
+        'rebuild:nixos-rebuild switch over SSH'
+      )
+      _describe -t commands 'sandbox commands' commands
+      ;;
+    args)
+      case $line[1] in
+        clone)
+          _arguments \
+            '--bridge[Use bridged networking]' \
+            '--nat[Use NAT networking]' \
+            '--vmnet[Custom vmnet for VLAN bridging]:vmnet name:' \
+            '1:name:_message -r "VM name"'
+          ;;
+        start|stop|restart|ssh|snapshots|destroy|rebuild)
+          _arguments '1:name:->vm_names'
+
+          case $state in
+            vm_names)
+              local vms
+              vms=($(_sandbox_get_vms))
+              if [[ -n "$vms" ]]; then
+                _describe -t vms 'sandbox VM' vms
+              fi
+              ;;
+          esac
+          ;;
+        snapshot)
+          _arguments \
+            '1:name:->vm_names' \
+            '2:label:_message -r "snapshot label"'
+
+          case $state in
+            vm_names)
+              local vms
+              vms=($(_sandbox_get_vms))
+              if [[ -n "$vms" ]]; then
+                _describe -t vms 'sandbox VM' vms
+              fi
+              ;;
+          esac
+          ;;
+        rollback)
+          _arguments \
+            '1:name:->vm_names' \
+            '2:label:->snapshot_names'
+
+          case $state in
+            vm_names)
+              local vms
+              vms=($(_sandbox_get_vms))
+              if [[ -n "$vms" ]]; then
+                _describe -t vms 'sandbox VM' vms
+              fi
+              ;;
+            snapshot_names)
+              local snapshots
+              snapshots=($(_sandbox_get_snapshots "$line[1]"))
+              if [[ -n "$snapshots" ]]; then
+                _describe -t snapshots 'snapshot' snapshots
+              fi
+              ;;
+          esac
+          ;;
+        share)
+          _arguments \
+            '1:name:->vm_names' \
+            '2:path:_directories'
+
+          case $state in
+            vm_names)
+              local vms
+              vms=($(_sandbox_get_vms))
+              if [[ -n "$vms" ]]; then
+                _describe -t vms 'sandbox VM' vms
+              fi
+              ;;
+          esac
+          ;;
+        unshare)
+          _arguments \
+            '1:name:->vm_names' \
+            '2:path:_directories'
+
+          case $state in
+            vm_names)
+              local vms
+              vms=($(_sandbox_get_vms))
+              if [[ -n "$vms" ]]; then
+                _describe -t vms 'sandbox VM' vms
+              fi
+              ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_sandbox "$@"
